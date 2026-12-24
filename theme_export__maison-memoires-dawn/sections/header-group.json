@@ -14,8 +14,8 @@
     "header": {
       "type": "header",
       "settings": {
-        "show_announcement": true,
-        "announcement_text": "Création française · Livraison gratuite",
+        "show_announcement": false,
+        "announcement_text": "",
         "logo_position": "middle-left",
         "mobile_logo_position": "center",
         "menu": "main-menu",

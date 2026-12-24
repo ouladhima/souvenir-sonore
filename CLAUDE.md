@@ -30,7 +30,7 @@ Settings changed in the Theme Editor live in `config/settings_data.json` and `te
 
 - Store: `nahrna-8s.myshopify.com`, public domain `maisonmemoire.fr`.
 - **The live theme is shown as "Horizon" (`#201863069960`) in the admin, but it IS this repo's theme** (Dawn 15.4.1 base, `settings_schema.json` says "Dawn"). It is not Shopify's Horizon theme, only renamed. Other themes listed (`Development (...)`) are temporary `theme dev` previews.
-- Product: single product `ecrin-sonore-cassette-audio-personnalisee`, template `product.audio-keepsake`. Options: `Type audio` × `Coffret` (`Coffret standard`, `Coffret premium`, `Coffret premium personnalisé`) × `Durée` (`30 secondes`, `5 minutes`). Every variant has a featured image. Public product data: `https://maisonmemoire.fr/products.json`.
+- Product: single product `ecrin-sonore-cassette-audio-personnalisee`, template `product.audio-keepsake`. Options: `Type audio` × `Coffret` (`Coffret standard`, `Coffret premium`, `Coffret premium personnalisé`) × `Durée` (`30 secondes`, `1 minute`). Every variant has a featured image. Public product data: `https://maisonmemoire.fr/products.json`.
 - Deploy workflow agreed with the owner: push the changed files to live first, then commit/push to GitHub only after the owner confirms.
 
 ```sh

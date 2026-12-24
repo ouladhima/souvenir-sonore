@@ -25,6 +25,7 @@ if (!customElements.get('audio-keepsake-form')) {
 
         this.productInfo.addEventListener('change', this.handleChange);
         this.syncFromState();
+        this.selectDefaultVariant();
       }
 
       disconnectedCallback() {
@@ -34,6 +35,28 @@ if (!customElements.get('audio-keepsake-form')) {
 
       handleChange() {
         window.requestAnimationFrame(() => this.syncFromState());
+      }
+
+      selectDefaultVariant() {
+        const params = new URLSearchParams(window.location.search);
+        const variantId = this.dataset.defaultVariantId;
+        const currentVariantId = this.closest('form')?.querySelector('input[name="id"]')?.value;
+
+        if (
+          this.productInfo.dataset.updateUrl !== 'true' ||
+          params.has('variant') ||
+          params.has('option_values') ||
+          !variantId ||
+          currentVariantId === variantId
+        ) {
+          return;
+        }
+
+        this.productInfo.resetProductFormState();
+        this.productInfo.renderProductInfo({
+          requestUrl: `${this.productInfo.dataset.url}?variant=${variantId}&section_id=${this.productInfo.dataset.section}`,
+          callback: this.productInfo.handleUpdateProductInfo(this.productInfo.dataset.url),
+        });
       }
 
       handleProxySubmit(event) {

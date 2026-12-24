@@ -1,5 +1,6 @@
 {% comment %}
   Renders product buy-buttons.
+  Audio keepsakes default to an available premium coffret, then standard.
   Accepts:
   - product: {Object} product object.
   - block: {Object} passing the block information.
@@ -31,6 +32,30 @@
       assign audio_option_name = settings.audio_option_name | default: 'Type audio'
       assign duration_option_name = settings.duration_option_name | default: 'Durée'
       assign packaging_option_name = settings.packaging_option_name | default: 'Coffret'
+      assign default_coffret_variant = product.selected_or_first_available_variant
+      if audio_keepsake_experience_enabled
+        assign normalized_packaging_option_name = packaging_option_name | strip | downcase
+        for option in product.options_with_values
+          assign normalized_option_name = option.name | strip | downcase
+          if normalized_option_name == normalized_packaging_option_name
+            assign packaging_option_index = option.position | minus: 1
+            assign standard_variant = null
+            assign premium_variant = null
+            for variant in product.variants
+              if variant.available
+                assign coffret_name = variant.options[packaging_option_index] | strip | downcase
+                if coffret_name == 'coffret premium' and premium_variant == null
+                  assign premium_variant = variant
+                elsif coffret_name == 'coffret standard' and standard_variant == null
+                  assign standard_variant = variant
+                endif
+              endif
+            endfor
+            assign default_coffret_variant = premium_variant | default: standard_variant | default: default_coffret_variant
+            break
+          endif
+        endfor
+      endif
       assign voice_audio_value = settings.voice_audio_value | default: 'Votre enregistrement'
       assign ai_audio_value = settings.ai_audio_value | default: "Une musique composée par nos soins ( jusqu'à 3 propositions)"
       assign voice_music_value = settings.voice_music_value | default: 'Votre enregistrement avec une musique composée'
@@ -98,6 +123,7 @@
         {%- if audio_keepsake_experience_enabled -%}
           <audio-keepsake-form
             class="audio-keepsake-form"
+            data-default-variant-id="{{ default_coffret_variant.id }}"
             data-audio-option-name="{{ audio_option_name | escape }}"
             data-duration-option-name="{{ duration_option_name | escape }}"
             data-packaging-option-name="{{ packaging_option_name | escape }}"

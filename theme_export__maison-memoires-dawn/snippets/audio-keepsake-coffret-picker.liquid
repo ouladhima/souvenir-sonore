@@ -19,7 +19,6 @@
 {%- liquid
   assign product_form_id = 'product-form-' | append: section.id
   assign option_index = option.position | minus: 1
-  assign sold_out_count = 0
   assign in_stock_count = 0
   assign in_stock_name = ''
   assign selected_sold_out_name = ''
@@ -49,7 +48,6 @@
           assign in_stock_count = in_stock_count | plus: 1
           assign in_stock_name = value_name
         else
-          assign sold_out_count = sold_out_count | plus: 1
           if value.selected
             assign selected_sold_out_name = value_name
             assign selected_sold_out_image = value_image
@@ -137,14 +135,6 @@
         {{ in_stock_label | capitalize }} est disponible dès aujourd’hui, avec le même soin.
       {%- elsif in_stock_count > 1 %}
         Les autres coffrets sont disponibles dès aujourd’hui.
-      {%- endif -%}
-    </p>
-  {%- elsif sold_out_count > 0 and in_stock_count > 0 -%}
-    <p class="coffret-picker__note">
-      {%- if sold_out_count == 1 -%}
-        Un coffret est momentanément épuisé : découvrez-le, il revient très bientôt.
-      {%- else -%}
-        Certains coffrets sont momentanément épuisés : découvrez-les, ils reviennent très bientôt.
       {%- endif -%}
     </p>
   {%- endif -%}

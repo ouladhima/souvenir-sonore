@@ -174,7 +174,7 @@
       ],
       "settings": {
         "caption": "Ils l'ont offert",
-        "heading": "Des réactions discrètes, mais très révélatrices de l'effet produit.",
+        "heading": "",
         "heading_size": "h2",
         "color_scheme": "scheme-1",
         "padding_top": 48,
@@ -238,7 +238,7 @@
       "settings": {
         "caption": "FAQ",
         "heading": "Les réponses aux questions que l'on se pose avant d'offrir un souvenir si personnel.",
-        "intro": "Cette FAQ est pensée pour rendre le parcours limpide, du choix du format jusqu'à la finalisation de la personnalisation dans le panier.",
+        "intro": "",
         "heading_size": "h2",
         "open_first_question": false,
         "enable_schema": true,

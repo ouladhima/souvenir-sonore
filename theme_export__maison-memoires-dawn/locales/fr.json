@@ -17,7 +17,7 @@
       "login_form_error": "Mot de passe incorrect !",
       "login_form_submit": "Saisir",
       "admin_link_html": "La boutique vous appartient-elle ? <a href=\"/admin\" class=\"link underlined-link\">Se connecter ici</a>",
-      "powered_by_shopify_html": "Cette boutique sera propulsée par {{ shopify }}"
+      "powered_by_shopify_html": " "
     },
     "social": {
       "alt_text": {
