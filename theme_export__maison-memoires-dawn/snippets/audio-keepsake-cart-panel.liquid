@@ -35,6 +35,16 @@
     assign line_complete = false
   endif
 
+  comment
+    Recording limit in seconds, read from the duration option ("30 secondes", "1 minute").
+    0 lets the script use its own default.
+  endcomment
+  assign normalized_duration = duration_value | downcase | strip
+  assign max_recording_seconds = normalized_duration | split: ' ' | first | plus: 0
+  if normalized_duration contains 'minute'
+    assign max_recording_seconds = max_recording_seconds | times: 60
+  endif
+
   assign status_label = 'À compléter'
   if line_complete
     assign status_label = 'Prêt pour la suite'
@@ -50,7 +60,13 @@
   data-mode="{{ audio_mode }}"
   data-complete="{{ line_complete }}"
   data-existing-properties='{{ item.properties | json | escape }}'
-  data-required-file-message="Ajoutez votre fichier audio pour continuer."
+  data-max-recording-seconds="{{ max_recording_seconds }}"
+  data-required-file-message="Enregistrez votre message ou ajoutez un fichier audio pour continuer."
+  data-mic-denied-message="L'accès au micro est bloqué. Autorisez-le dans les réglages de votre navigateur, ou importez un fichier audio."
+  data-mic-missing-message="Aucun micro n'a été détecté. Vous pouvez importer un fichier audio."
+  data-mic-error-message="L'enregistrement n'a pas pu démarrer. Réessayez, ou importez un fichier audio."
+  data-recording-empty-message="L'enregistrement est trop court. Réessayez quand vous êtes prêt."
+  data-recording-unsaved-message="Votre message n'est pas encore joint à votre commande. Écoutez-le, puis validez-le ci-dessous."
   data-required-brief-message="Décrivez votre intention pour continuer."
   data-generic-error-message="Une erreur est survenue. Réessayez dans quelques instants."
   data-success-message="Votre personnalisation a bien été enregistrée."
@@ -86,8 +102,35 @@
     {%- if needs_file -%}
       <div class="audio-keepsake-cart__field" data-role="file">
         <div class="audio-keepsake-cart__label-row">
-          <label class="audio-keepsake-cart__label" for="AudioFile-{{ line_index }}">Fichier audio</label>
+          <span class="audio-keepsake-cart__label">Votre message audio</span>
         </div>
+
+        {%- comment -%} Revealed by audio-keepsake-cart.js when the browser can record. {%- endcomment -%}
+        <div class="audio-keepsake-cart__recorder" data-recorder hidden>
+          <button type="button" class="audio-keepsake-cart__record-btn" data-record-start>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+              <path d="M12 18v3"/>
+            </svg>
+            <span data-record-start-label>Enregistrer avec mon micro</span>
+          </button>
+          <div class="audio-keepsake-cart__recording" data-recording-live hidden>
+            <span class="audio-keepsake-cart__recording-dot" aria-hidden="true"></span>
+            <span class="audio-keepsake-cart__recording-time" data-recording-time>0:00</span>
+            <button type="button" class="audio-keepsake-cart__record-stop" data-record-stop>Terminer</button>
+          </div>
+          <div class="audio-keepsake-cart__recording-preview" data-recording-preview hidden>
+            <audio controls preload="metadata" aria-label="Écouter votre enregistrement" data-recording-audio></audio>
+          </div>
+          <p class="audio-keepsake-cart__file-hint" data-recording-hint>
+            Installez-vous au calme.
+            {%- if duration_value != blank %} Votre cassette contient {{ duration_value | escape }} de son.{% endif %}
+          </p>
+          <span class="visually-hidden" role="status" data-recording-status></span>
+          <p class="audio-keepsake-cart__separator"><span>ou</span></p>
+        </div>
+
         <input
           id="AudioFile-{{ line_index }}"
           class="audio-keepsake-cart__file-input visually-hidden"
@@ -266,7 +309,7 @@
       {%- if line_complete -%}
         Mettre à jour
       {%- else -%}
-        Enregistrer
+        Valider
       {%- endif -%}
     </button>
   </div>

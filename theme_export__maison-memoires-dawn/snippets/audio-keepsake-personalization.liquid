@@ -72,7 +72,7 @@
   assign next_step_text = "Ajoutez d'abord votre souvenir au panier. Vous pourrez ensuite nous transmettre les éléments utiles en quelques instants."
 
   if initial_audio_mode == 'voice'
-    assign next_step_text = "Après l'ajout au panier, vous importerez votre fichier audio et pourrez ajouter quelques indications utiles."
+    assign next_step_text = "Après l'ajout au panier, vous enregistrerez votre message au micro ou importerez un fichier audio, et pourrez ajouter quelques indications utiles."
   elsif initial_audio_mode == 'ai'
     assign next_step_text = "Après l'ajout au panier, vous décrirez l'intention créative. Un aperçu vous sera envoyé avant production."
   elsif initial_audio_mode == 'voice_music'
@@ -122,9 +122,9 @@
         >
           <span class="audio-keepsake-preview__icon">01</span>
           <div>
-            <h3 class="audio-keepsake-preview__group-title">Votre fichier audio</h3>
+            <h3 class="audio-keepsake-preview__group-title">Votre message audio</h3>
             <p class="audio-keepsake-form__helper">
-              Message vocal, archive sonore, extrait enregistré sur téléphone ou tout audio que vous souhaitez confier.
+              Enregistrez-vous directement au micro, ou confiez-nous un message vocal, une archive sonore ou tout autre fichier audio.
             </p>
           </div>
         </article>

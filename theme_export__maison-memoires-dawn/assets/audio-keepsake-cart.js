@@ -2,7 +2,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
   class AudioKeepsakeCartPanel extends HTMLElement {
     static updateCheckoutState() {
       const panels = Array.from(document.querySelectorAll('audio-keepsake-cart-panel'));
-      const isBusy = panels.some((panel) => panel.isSaving || panel.isUploading);
+      const isBusy = panels.some((panel) => panel.isSaving || panel.isUploading || panel.isRecording);
       const hasIncomplete = panels.some((panel) => {
         if (typeof panel.isPersistedComplete !== 'function') return false;
         return !panel.isPersistedComplete();
@@ -26,6 +26,9 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
       this.handleInput = this.handleInput.bind(this);
       this.handleSave = this.handleSave.bind(this);
       this.handleDocumentClick = this.handleDocumentClick.bind(this);
+      this.handleCheckoutClick = this.handleCheckoutClick.bind(this);
+      this.startRecording = this.startRecording.bind(this);
+      this.stopRecording = this.stopRecording.bind(this);
     }
 
     connectedCallback() {
@@ -62,6 +65,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
       this.saveButton?.addEventListener('click', this.handleSave);
 
       this.initBriefTemplatePicker();
+      this.initRecorder();
 
       this.refreshUI();
       this.restoreFlashMessage();
@@ -74,6 +78,238 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
       this.notesInput?.removeEventListener('input', this.handleInput);
       this.saveButton?.removeEventListener('click', this.handleSave);
       document.removeEventListener('click', this.handleDocumentClick);
+      this.destroyRecorder();
+    }
+
+    // --- Microphone recording -------------------------------------------------
+
+    initRecorder() {
+      this.isRecording = false;
+      this.recordedFile = null;
+      this.recorder = this.querySelector('[data-recorder]');
+
+      const isSupported = Boolean(
+        window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.MediaRecorder
+      );
+      if (!this.needsFile || !this.recorder || !isSupported) return;
+
+      this.recordStartButton = this.querySelector('[data-record-start]');
+      this.recordStartLabel = this.querySelector('[data-record-start-label]');
+      this.recordStopButton = this.querySelector('[data-record-stop]');
+      this.recordingLive = this.querySelector('[data-recording-live]');
+      this.recordingTime = this.querySelector('[data-recording-time]');
+      this.recordingPreview = this.querySelector('[data-recording-preview]');
+      this.recordingAudio = this.querySelector('[data-recording-audio]');
+      this.recordingHint = this.querySelector('[data-recording-hint]');
+      this.recordingStatus = this.querySelector('[data-recording-status]');
+      this.maxRecordingSeconds = parseInt(this.dataset.maxRecordingSeconds, 10) || 300;
+
+      this.recordStartButton.addEventListener('click', this.startRecording);
+      this.recordStopButton.addEventListener('click', this.stopRecording);
+      document.addEventListener('click', this.handleCheckoutClick, true);
+      this.recorder.hidden = false;
+
+      // The cart re-renders on quantity changes: bring back a take that is not saved yet.
+      const pending = this.constructor.pendingRecordings.get(this.lineKey);
+      if (pending) this.setRecording(pending.file, pending.seconds);
+    }
+
+    destroyRecorder() {
+      document.removeEventListener('click', this.handleCheckoutClick, true);
+      this.isRecording = false;
+      clearInterval(this.recordingTimer);
+      if (this.mediaRecorder?.state === 'recording') {
+        this.mediaRecorder.onstop = null;
+        this.mediaRecorder.stop();
+      }
+      this.releaseMicrophone();
+      this.revokePreview();
+    }
+
+    releaseMicrophone() {
+      this.micStream?.getTracks().forEach((track) => track.stop());
+      this.micStream = null;
+    }
+
+    revokePreview() {
+      if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
+      this.previewUrl = null;
+    }
+
+    getRecordingFormat() {
+      // MP4/AAC first: it opens everywhere. Firefox and older Chrome fall back to WebM/Ogg.
+      const formats = [
+        { mimeType: 'audio/mp4;codecs=mp4a.40.2', extension: 'm4a' },
+        { mimeType: 'audio/mp4', extension: 'm4a' },
+        { mimeType: 'audio/webm;codecs=opus', extension: 'webm' },
+        { mimeType: 'audio/ogg;codecs=opus', extension: 'ogg' },
+      ];
+      return formats.find((format) => MediaRecorder.isTypeSupported(format.mimeType));
+    }
+
+    async startRecording() {
+      if (this.isRecording || this.isSaving || this.recordStartButton.disabled) return;
+
+      this.hideMessage();
+      this.recordingAudio.pause();
+      this.recordStartButton.disabled = true;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+        });
+        this.micStream = stream;
+        if (!this.isConnected || this.isSaving) {
+          this.releaseMicrophone();
+          return;
+        }
+
+        const format = this.getRecordingFormat();
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, {
+          ...(format ? { mimeType: format.mimeType } : {}),
+          audioBitsPerSecond: 128000,
+        });
+        this.mediaRecorder = recorder;
+
+        recorder.ondataavailable = (event) => {
+          if (event.data?.size) chunks.push(event.data);
+        };
+        recorder.onstop = () => this.finishRecording(chunks, recorder.mimeType, format?.extension || 'webm');
+        // Microphone unplugged or taken over by a phone call: keep what was captured.
+        stream.getAudioTracks()[0]?.addEventListener('ended', this.stopRecording);
+
+        recorder.start();
+        this.recordingStartedAt = Date.now();
+        this.isRecording = true;
+        this.recordingTimer = setInterval(() => this.updateRecordingTime(), 100);
+
+        this.updateRecordingTime();
+        this.recordStartButton.hidden = true;
+        this.recordingPreview.hidden = true;
+        this.recordingLive.hidden = false;
+        this.recordingStatus.textContent = 'Enregistrement en cours.';
+        this.recordStopButton.focus();
+      } catch (error) {
+        console.error(error);
+        this.releaseMicrophone();
+        this.showMessage(this.getMicrophoneErrorMessage(error), 'error');
+      } finally {
+        this.recordStartButton.disabled = false;
+        this.syncRecordingControls();
+      }
+    }
+
+    getMicrophoneErrorMessage(error) {
+      if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+        return this.dataset.micDeniedMessage;
+      }
+      if (error.name === 'NotFoundError') return this.dataset.micMissingMessage;
+      return this.dataset.micErrorMessage;
+    }
+
+    updateRecordingTime() {
+      const seconds = (Date.now() - this.recordingStartedAt) / 1000;
+      this.recordingTime.textContent = `${this.formatTime(
+        Math.min(seconds, this.maxRecordingSeconds)
+      )} / ${this.formatTime(this.maxRecordingSeconds)}`;
+
+      if (seconds >= this.maxRecordingSeconds) this.stopRecording();
+    }
+
+    stopRecording() {
+      if (!this.isRecording) return;
+
+      this.isRecording = false;
+      clearInterval(this.recordingTimer);
+      this.recordedSeconds = Math.min(
+        (Date.now() - this.recordingStartedAt) / 1000,
+        this.maxRecordingSeconds
+      );
+      // The recorder stops by itself when the microphone is lost.
+      if (this.mediaRecorder?.state !== 'inactive') this.mediaRecorder.stop();
+    }
+
+    finishRecording(chunks, mimeType, extension) {
+      // When the browser stopped the recorder itself, the timer is still running.
+      this.stopRecording();
+      this.releaseMicrophone();
+      this.recordingLive.hidden = true;
+      this.recordStartButton.hidden = false;
+
+      const type = (mimeType || 'audio/webm').split(';')[0];
+      const blob = new Blob(chunks, { type });
+
+      if (!blob.size || this.recordedSeconds < 1) {
+        // Keep the previous take, if there is one.
+        this.recordingPreview.hidden = !this.recordedFile;
+        this.recordingStatus.textContent = '';
+        this.showMessage(this.dataset.recordingEmptyMessage, 'error');
+        this.recordStartButton.focus();
+      } else {
+        const date = new Date().toISOString().slice(0, 10);
+        const file = new File([blob], `message-vocal-${date}.${extension}`, { type });
+        if (this.fileInput) this.fileInput.value = '';
+        this.setRecording(file, this.recordedSeconds);
+        this.recordingStatus.textContent = 'Enregistrement terminé. Vous pouvez l’écouter.';
+        this.recordingAudio.focus();
+      }
+
+      this.syncRecordingControls();
+    }
+
+    setRecording(file, seconds) {
+      this.recordedFile = file;
+      this.recordedSeconds = seconds;
+      this.constructor.pendingRecordings.set(this.lineKey, { file, seconds });
+
+      this.revokePreview();
+      this.previewUrl = URL.createObjectURL(file);
+      this.recordingAudio.src = this.previewUrl;
+      this.recordingPreview.hidden = false;
+      this.recordStartLabel.textContent = 'Recommencer';
+      this.recordingHint.hidden = true;
+    }
+
+    clearRecording() {
+      this.constructor.pendingRecordings.delete(this.lineKey);
+      if (!this.recordedFile) return;
+
+      this.recordedFile = null;
+      this.recordingAudio.pause();
+      this.recordingAudio.removeAttribute('src');
+      this.revokePreview();
+      this.recordingPreview.hidden = true;
+      this.recordStartLabel.textContent = 'Enregistrer avec mon micro';
+      this.recordingHint.hidden = false;
+    }
+
+    syncRecordingControls() {
+      if (this.fileInput) this.fileInput.disabled = this.isRecording;
+      if (this.saveButton && !this.isSaving) this.saveButton.disabled = this.isRecording;
+      this.refreshUI();
+      this.constructor.updateCheckoutState();
+    }
+
+    // A take that was never attached would be lost at checkout.
+    handleCheckoutClick(event) {
+      if (!this.recordedFile || this.isSaving) return;
+      if (!event.target.closest?.('#checkout')) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.showMessage(this.dataset.recordingUnsavedMessage, 'error');
+      this.saveButton?.focus({ preventScroll: true });
+      this.messageElement?.scrollIntoView({ block: 'center' });
+    }
+
+    formatTime(totalSeconds) {
+      const seconds = Math.floor(totalSeconds);
+      return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+
+    getPendingFile() {
+      return this.recordedFile || this.fileInput?.files?.[0] || null;
     }
 
     initBriefTemplatePicker() {
@@ -242,7 +478,10 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
       return normalizedProperties;
     }
 
-    handleInput() {
+    handleInput(event) {
+      // A chosen file replaces the recording; cancelling the file picker does not.
+      if (event?.target === this.fileInput && this.fileInput.files.length) this.clearRecording();
+
       this.hideMessage();
       this.refreshUI();
       this.constructor.updateCheckoutState();
@@ -258,6 +497,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
 
       this.isSaving = true;
       this.isUploading = false;
+      if (this.recordStartButton) this.recordStartButton.disabled = true;
       this.hideMessage();
       this.refreshUI();
       this.constructor.updateCheckoutState();
@@ -270,7 +510,9 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
       try {
         let fileUrl = this.existingFileValue;
 
-        if (this.fileInput?.files?.[0]) {
+        const pendingFile = this.getPendingFile();
+
+        if (pendingFile) {
           this.isUploading = true;
           this.showUploadProgress();
           this.constructor.updateCheckoutState();
@@ -279,7 +521,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
             this.saveButton.textContent = 'Envoi du fichier...';
           }
 
-          fileUrl = await this.uploadAudioFile(this.fileInput.files[0]);
+          fileUrl = await this.uploadAudioFile(pendingFile);
 
           this.isUploading = false;
           this.hideUploadProgress();
@@ -298,6 +540,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
           type: 'success',
           text: this.dataset.successMessage,
         };
+        this.clearRecording();
 
         this.renderSections(finalState);
       } catch (error) {
@@ -311,6 +554,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
         if (this.isConnected && this.saveButton) {
           this.saveButton.disabled = false;
         }
+        if (this.recordStartButton) this.recordStartButton.disabled = false;
 
         this.refreshUI();
         this.constructor.updateCheckoutState();
@@ -566,16 +810,21 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
         return;
       }
 
-      this.saveButton.textContent = this.isPersistedComplete() ? 'Mettre à jour' : 'Enregistrer';
+      if (this.recordedFile) {
+        this.saveButton.textContent = 'Valider mon message';
+        return;
+      }
+
+      this.saveButton.textContent = this.isPersistedComplete() ? 'Mettre à jour' : 'Valider';
     }
 
     updateStatus() {
       if (!this.statusBadge) return;
 
-      if (this.isPersistedComplete()) {
+      if (this.isPersistedComplete() && !this.recordedFile) {
         this.statusBadge.textContent = 'Prêt pour la suite';
       } else if (this.hasCurrentRequiredData()) {
-        this.statusBadge.textContent = 'Prêt à enregistrer';
+        this.statusBadge.textContent = 'Prêt à valider';
       } else {
         this.statusBadge.textContent = 'À compléter';
       }
@@ -601,6 +850,14 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
       }
 
       if (!this.savedFileState) return;
+
+      if (this.recordedFile) {
+        this.savedFileState.innerHTML = `
+          <span class="audio-keepsake-cart__saved-label">Message prêt (${this.formatTime(this.recordedSeconds)})</span>
+          <span>Écoutez-le, puis validez-le pour le joindre à votre commande.</span>
+        `;
+        return;
+      }
 
       if (pendingFile) {
         this.savedFileState.innerHTML = `
@@ -640,7 +897,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
     }
 
     hasCurrentRequiredData() {
-      const hasFile = !this.needsFile || Boolean(this.fileInput?.files?.length || this.existingFileValue);
+      const hasFile = !this.needsFile || Boolean(this.getPendingFile() || this.existingFileValue);
       const hasBrief = !this.needsBrief || Boolean(this.briefInput?.value?.trim() || this.existingBriefValue);
       return hasFile && hasBrief;
     }
@@ -650,7 +907,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
     }
 
     getValidationMessage() {
-      if (this.needsFile && !this.fileInput?.files?.length && !this.existingFileValue) {
+      if (this.needsFile && !this.getPendingFile() && !this.existingFileValue) {
         return this.dataset.requiredFileMessage;
       }
 
@@ -662,8 +919,8 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
     }
 
     focusFirstInvalidField() {
-      if (this.needsFile && !this.fileInput?.files?.length && !this.existingFileValue) {
-        this.fileInput?.focus();
+      if (this.needsFile && !this.getPendingFile() && !this.existingFileValue) {
+        (this.recordStartButton || this.fileInput)?.focus();
         return;
       }
 
@@ -701,6 +958,7 @@ if (!customElements.get('audio-keepsake-cart-panel')) {
   }
 
   AudioKeepsakeCartPanel.flashMessage = null;
+  AudioKeepsakeCartPanel.pendingRecordings = new Map();
 
   customElements.define('audio-keepsake-cart-panel', AudioKeepsakeCartPanel);
 }
